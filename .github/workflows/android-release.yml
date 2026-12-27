@@ -213,7 +213,8 @@ jobs:
           name: "ফিঙ্গারপ্রিন্ট লক ${{ steps.meta.outputs.release_tag }} (${{ steps.meta.outputs.mode }})"
           generate_release_notes: true
           draft: false
-          prerelease: ${{ steps.meta.outputs.mode == 'debug' }}
+          prerelease: false
+          make_latest: true
           files: |
             ${{ steps.package.outputs.apk_path }}
             ${{ steps.package.outputs.sha_path }}
