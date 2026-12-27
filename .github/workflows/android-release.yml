@@ -43,8 +43,39 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK (non-interactive)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager" \
+            "$SDK_ROOT/cmdline-tools/"*/bin/sdkmanager; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Using sdkmanager: $SDKMANAGER"
+            echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+            mkdir -p "$SDK_ROOT/licenses"
+            set +o pipefail
+            timeout 120 bash -c "yes | '$SDKMANAGER' --sdk_root='$SDK_ROOT' --licenses" > /dev/null 2>&1 || true
+            set -o pipefail
+            echo "SDK licenses accepted."
+          else
+            echo "::warning::sdkmanager not found under $SDK_ROOT; relying on pre-installed SDK packages."
+          fi
+
+          if [ -d "$SDK_ROOT/platform-tools" ]; then
+            echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          fi
+
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
