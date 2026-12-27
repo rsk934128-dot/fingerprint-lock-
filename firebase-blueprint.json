@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "VaultBackup": {
+      "title": "VaultBackup",
+      "description": "Zero-knowledge AES-256-GCM encrypted backup snapshot of a user's private vault notes and passwords.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching request.auth.uid (immutable)."
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "Portable PBKDF2WithHmacSHA256 + AES-256-GCM encrypted vault JSON with FPV1: magic prefix."
+        },
+        "noteCount": {
+          "type": "integer",
+          "description": "Number of encrypted notes included in this backup snapshot."
+        },
+        "passwordCount": {
+          "type": "integer",
+          "description": "Number of encrypted password cards included in this backup snapshot."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Backup envelope schema version (currently 1)."
+        },
+        "autoBackup": {
+          "type": "boolean",
+          "description": "True when uploaded by automatic cloud sync, false for manual upload."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp() (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "encryptedPayload",
+        "noteCount",
+        "passwordCount",
+        "schemaVersion",
+        "autoBackup",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/vault_backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/VaultBackup"
+      },
+      "description": "Per-user isolated encrypted vault backups; strictly readable and writable only by the owning authenticated Google user."
+    }
+  }
+}

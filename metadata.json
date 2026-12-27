@@ -1,0 +1,6 @@
+{
+  "name": "ফিঙ্গারপ্রিন্ট লক",
+  "description": "ভার্চুয়াল ইন-ডিসপ্লে স্ক্রিন ফিঙ্গারপ্রিন্ট লক, অ্যানিমেটেড স্ক্যানার থিম, ওএলইডি ওয়ালপেপার এবং পিন নিরাপত্তা",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
