@@ -1,7 +1,9 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.provider.Settings
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -68,6 +70,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppTab
+import com.example.service.LockScreenTileService
+import com.example.service.ScreenWakeLockService
 import com.example.ui.LockViewModel
 import com.example.ui.components.PinPadMode
 import com.example.ui.components.PinPadPanel
@@ -85,21 +89,40 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.util.attemptAutoSignIn
 import com.example.util.stringsFor
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        val lockFromTile = intent?.getBooleanExtra(LockScreenTileService.EXTRA_LOCK_NOW, false) == true
         setContent {
-            FingerprintLockApp()
+            FingerprintLockApp(initialLockNow = lockFromTile)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(LockScreenTileService.EXTRA_LOCK_NOW, false)) {
+            setContent {
+                FingerprintLockApp(initialLockNow = true)
+            }
         }
     }
 }
 
 @Composable
-fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
+fun FingerprintLockApp(
+    initialLockNow: Boolean = false,
+    viewModel: LockViewModel = viewModel()
+) {
+    LaunchedEffect(initialLockNow) {
+        if (initialLockNow) {
+            viewModel.showLockScreen()
+        }
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = remember(state.settings.language) { stringsFor(state.settings.language) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -115,6 +138,15 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
             onUnauthenticated = {},
             scope = this
         )
+    }
+
+    LaunchedEffect(state.isLoaded, state.settings.screenWakeOverlayEnabled) {
+        if (!state.isLoaded) return@LaunchedEffect
+        if (state.settings.screenWakeOverlayEnabled && Settings.canDrawOverlays(context)) {
+            ScreenWakeLockService.start(context)
+        } else if (!state.settings.screenWakeOverlayEnabled) {
+            ScreenWakeLockService.stop(context)
+        }
     }
 
     val cloudStatusText = remember(
@@ -216,10 +248,12 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                                     onClearLogs = viewModel::clearScanLogs
                                 )
                                 AppTab.VAULT -> VaultScreen(
-                                    notes = state.vaultNotes,
-                                    passwords = state.vaultPasswords,
-                                    photos = state.vaultPhotos,
-                                    intruders = state.intruderPhotos,
+                                    notes = state.activeVaultNotes,
+                                    passwords = state.activeVaultPasswords,
+                                    photos = state.activeVaultPhotos,
+                                    mediaItems = state.activeVaultMediaItems,
+                                    intruders = state.activeIntruderPhotos,
+                                    isDecoyMode = state.isDecoyMode,
                                     initialSegment = state.vaultInitialSegment,
                                     strings = strings,
                                     onSaveNote = { id, title, content, category ->
@@ -240,10 +274,17 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                                     onDeletePhoto = { photo ->
                                         viewModel.deleteVaultPhoto(photo, strings.vaultPhotoDeletedToast)
                                     },
+                                    onImportMedia = { uri, type ->
+                                        viewModel.importVaultMedia(uri, type, strings.upgrades.vaultFileSavedToast)
+                                    },
+                                    onDeleteMedia = { item ->
+                                        viewModel.deleteVaultMedia(item, strings.upgrades.vaultFileDeletedToast)
+                                    },
                                     onDeleteIntruder = { photo ->
                                         viewModel.deleteIntruderPhoto(photo, strings.vaultIntruderDeletedToast)
                                     },
-                                    onCopiedFeedback = { viewModel.showToast(strings.copiedToast) },
+                                    onCopiedFeedback = { viewModel.showToast(strings.upgrades.copiedAutoClearToast) },
+                                    onClipboardCleared = { viewModel.showToast(strings.upgrades.clipboardClearedToast) },
                                     onOpenBackup = viewModel::openBackupDialog,
                                     onQuickLock = viewModel::showLockScreen
                                 )
@@ -251,6 +292,7 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                                     settings = state.settings,
                                     strings = strings,
                                     onSelectScannerStyle = viewModel::setScannerStyle,
+                                    onSelectScannerShape = viewModel::setScannerShape,
                                     onSelectClockStyle = viewModel::setClockStyle,
                                     onChangeCustomMessage = viewModel::setCustomLockMessage,
                                     onToggleAodDim = viewModel::setAodDimMode,
@@ -271,6 +313,10 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                                     onSelectSecretTapCount = viewModel::setSecretTapCount,
                                     onOpenPinSetup = viewModel::openPinSetup,
                                     onRemovePin = { viewModel.removePin(strings.pinRemovedToast) },
+                                    onOpenDecoyPinSetup = viewModel::openDecoyPinSetup,
+                                    onRemoveDecoyPin = { viewModel.removeDecoyPin(strings.upgrades.decoyPinRemovedToast) },
+                                    hasRealBiometricAvailable = state.hasRealBiometricAvailable,
+                                    onToggleRealBiometric = viewModel::setRealBiometricEnabled,
                                     onOpenRecoverySetup = viewModel::openRecoverySetup,
                                     cloudBackupStatusText = cloudStatusText,
                                     onOpenBackup = viewModel::openBackupDialog,
@@ -278,6 +324,7 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                                     onToggleRequirePinAfterFails = viewModel::setRequirePinAfterFails,
                                     onToggleCooldown30s = viewModel::setCooldownEnabled,
                                     onToggleDoubleTapLock = viewModel::setDoubleTapToLock,
+                                    onToggleScreenWakeOverlay = viewModel::setScreenWakeOverlayEnabled,
                                     onToggleVibration = viewModel::setVibration,
                                     onChangeVibrationStrength = viewModel::setVibrationStrength,
                                     onSelectHapticPattern = viewModel::setHapticPattern,
@@ -388,6 +435,29 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                 }
             }
 
+            if (state.isDecoyPinSetupVisible) {
+                Dialog(onDismissRequest = viewModel::closeDecoyPinSetup, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                    Box(modifier = Modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                        PinPadPanel(
+                            mode = PinPadMode.CREATE,
+                            strings = strings,
+                            onTapFeedback = {
+                                viewModel.feedback.onTapKey(state.settings.vibrationEnabled, state.settings.soundEnabled, state.settings.vibrationStrength, state.settings.soundVolume)
+                            },
+                            onPinCreated = { newPin ->
+                                viewModel.saveNewDecoyPin(
+                                    pin = newPin,
+                                    savedMessage = strings.upgrades.decoyPinSavedToast,
+                                    samePinError = strings.upgrades.decoyPinSameError
+                                )
+                            },
+                            onCancel = viewModel::closeDecoyPinSetup,
+                            cancelLabel = strings.cancel
+                        )
+                    }
+                }
+            }
+
             if (state.isRecoverySetupVisible) {
                 RecoverySetupDialog(
                     initialQuestionIndex = state.settings.recoveryQuestionIndex,
@@ -478,6 +548,8 @@ fun FingerprintLockApp(viewModel: LockViewModel = viewModel()) {
                     vaultPasswordCount = state.vaultPasswords.size,
                     intruderCount = state.intruderPhotos.size,
                     onToggleAodDim = viewModel::setAodDimMode,
+                    hasRealBiometricAvailable = state.hasRealBiometricAvailable,
+                    onBiometricUnlock = viewModel::onBiometricUnlockSucceeded,
                     onFingerprintResult = viewModel::recordFingerprintAttempt,
                     onVerifyPin = viewModel::verifyPin,
                     onVerifyRecovery = viewModel::verifyRecoveryAndResetPin

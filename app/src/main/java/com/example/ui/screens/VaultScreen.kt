@@ -4,9 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -93,6 +95,16 @@ import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.ObsidianContainer
 import com.example.ui.theme.ObsidianContainerHigh
 import com.example.ui.theme.ObsidianVoid
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.model.VaultFileType
+import com.example.model.VaultMediaItem
+import com.example.ui.components.PasswordGeneratorPanel
+import com.example.ui.components.PasswordStrengthMeter
+import com.example.ui.components.VaultMediaTab
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.util.UiStrings
 import java.io.File
 
@@ -101,7 +113,9 @@ fun VaultScreen(
     notes: List<VaultNote>,
     passwords: List<VaultPassword>,
     photos: List<VaultPhoto>,
+    mediaItems: List<VaultMediaItem>,
     intruders: List<VaultPhoto>,
+    isDecoyMode: Boolean = false,
     initialSegment: Int = 0,
     strings: UiStrings,
     onSaveNote: (existingId: String?, title: String, content: String, category: NoteCategory) -> Unit,
@@ -110,14 +124,22 @@ fun VaultScreen(
     onDeletePassword: (String) -> Unit,
     onImportPhoto: (Uri) -> Unit,
     onDeletePhoto: (VaultPhoto) -> Unit,
+    onImportMedia: (Uri, VaultFileType) -> Unit,
+    onDeleteMedia: (VaultMediaItem) -> Unit,
     onDeleteIntruder: (VaultPhoto) -> Unit,
     onCopiedFeedback: () -> Unit,
+    onClipboardCleared: () -> Unit,
     onOpenBackup: () -> Unit,
     onQuickLock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedSegment by remember(initialSegment) { mutableIntStateOf(initialSegment.coerceIn(0, 3)) }
+    val scope = rememberCoroutineScope()
+    var clipboardClearJob by remember { mutableStateOf<Job?>(null) }
+    val maxSeg = if (isDecoyMode) 3 else 4
+    var selectedSegment by remember(initialSegment, isDecoyMode) {
+        mutableIntStateOf(initialSegment.coerceIn(0, maxSeg))
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<NoteCategory?>(null) }
     var editingNote by remember { mutableStateOf<VaultNote?>(null) }
@@ -164,15 +186,17 @@ fun VaultScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    IconButton(
-                        onClick = onOpenBackup,
-                        modifier = Modifier.testTag("vault_backup_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Backup,
-                            contentDescription = strings.backupActionOpen,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    if (!isDecoyMode) {
+                        IconButton(
+                            onClick = onOpenBackup,
+                            modifier = Modifier.testTag("vault_backup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Backup,
+                                contentDescription = strings.backupActionOpen,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -193,7 +217,7 @@ fun VaultScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 4-segment horizontally scrollable bar
+            // Segment bar (Notes, Passwords, Photos, Files, Intruders[real only])
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -203,13 +227,16 @@ fun VaultScreen(
                 VaultSegmentChip("${strings.vaultTabNotes} (${strings.formatDigits(notes.size.toString())})", Icons.Filled.Notes, selectedSegment == 0, "vault_seg_notes") { selectedSegment = 0 }
                 VaultSegmentChip("${strings.vaultTabPasswords} (${strings.formatDigits(passwords.size.toString())})", Icons.Filled.Key, selectedSegment == 1, "vault_seg_passwords") { selectedSegment = 1 }
                 VaultSegmentChip("${strings.vaultTabPhotos} (${strings.formatDigits(photos.size.toString())})", Icons.Filled.PhotoLibrary, selectedSegment == 2, "vault_seg_photos") { selectedSegment = 2 }
-                VaultSegmentChip(
-                    label = "${strings.vaultTabIntruders} (${strings.formatDigits(intruders.size.toString())})",
-                    icon = Icons.Filled.Warning,
-                    selected = selectedSegment == 3,
-                    testTag = "vault_seg_intruders",
-                    alertTint = intruders.isNotEmpty()
-                ) { selectedSegment = 3 }
+                VaultSegmentChip("${strings.upgrades.vaultTabFiles} (${strings.formatDigits(mediaItems.size.toString())})", Icons.Filled.FolderOpen, selectedSegment == 3, "vault_seg_files") { selectedSegment = 3 }
+                if (!isDecoyMode) {
+                    VaultSegmentChip(
+                        label = "${strings.vaultTabIntruders} (${strings.formatDigits(intruders.size.toString())})",
+                        icon = Icons.Filled.Warning,
+                        selected = selectedSegment == 4,
+                        testTag = "vault_seg_intruders",
+                        alertTint = intruders.isNotEmpty()
+                    ) { selectedSegment = 4 }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -349,6 +376,19 @@ fun VaultScreen(
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                         cm?.setPrimaryClip(ClipData.newPlainText(pwd.service, pwd.secret))
                                         onCopiedFeedback()
+                                        clipboardClearJob?.cancel()
+                                        clipboardClearJob = scope.launch {
+                                            delay(30_000L)
+                                            val currentText = cm?.primaryClip?.getItemAt(0)?.text?.toString()
+                                            if (currentText == pwd.secret) {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                                    cm.clearPrimaryClip()
+                                                } else {
+                                                    cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                                                }
+                                                onClipboardCleared()
+                                            }
+                                        }
                                     },
                                     onDelete = { onDeletePassword(pwd.id) }
                                 )
@@ -365,7 +405,15 @@ fun VaultScreen(
                         }
                     }
 
-                    // 3: Intruder Selfies
+                    // 3: Hidden Videos & Documents
+                    3 -> VaultMediaTab(
+                        items = mediaItems,
+                        strings = strings,
+                        onImportMedia = onImportMedia,
+                        onDeleteMedia = onDeleteMedia
+                    )
+
+                    // 4: Intruder Selfies (hidden in decoy mode)
                     else -> if (intruders.isEmpty()) {
                         VaultEmptyState(Icons.Filled.PhotoCameraFront, strings.vaultEmptyIntrudersTitle, strings.vaultEmptyIntrudersSubtitle)
                     } else {
@@ -769,11 +817,21 @@ private fun PasswordEditorDialog(
                 .fillMaxWidth()
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
         ) {
-            Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .padding(22.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(if (initial == null) strings.vaultAddPassword else strings.vaultEditPassword, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 OutlinedTextField(value = service, onValueChange = { service = it }, label = { Text(strings.vaultServiceHint) }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(strings.vaultUsernameHint) }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = secret, onValueChange = { secret = it }, label = { Text(strings.vaultSecretHint) }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                PasswordStrengthMeter(password = secret, strings = strings)
+                PasswordGeneratorPanel(
+                    strings = strings,
+                    onGenerated = { generated -> secret = generated }
+                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(strings.cancel) }
                     Spacer(modifier = Modifier.width(8.dp))

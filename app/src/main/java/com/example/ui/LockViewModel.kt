@@ -18,12 +18,17 @@ import com.example.model.NoteCategory
 import com.example.model.ScanLogEntry
 import com.example.model.ScanMethod
 import com.example.model.ScanSoundPreset
+import com.example.model.ScannerShape
 import com.example.model.ScannerStyle
 import com.example.model.UnlockMode
+import com.example.model.VaultFileType
+import com.example.model.VaultMediaItem
 import com.example.model.VaultNote
 import com.example.model.VaultPassword
 import com.example.model.VaultPhoto
 import com.example.model.WallpaperOption
+import com.example.service.ScreenWakeLockService
+import com.example.util.BiometricAuthHelper
 import com.example.util.DeviceInfoHelper
 import com.example.util.FeedbackHelper
 import com.example.util.IntruderCameraHelper
@@ -51,13 +56,20 @@ data class LockUiState(
     val vaultNotes: List<VaultNote> = emptyList(),
     val vaultPasswords: List<VaultPassword> = emptyList(),
     val vaultPhotos: List<VaultPhoto> = emptyList(),
+    val vaultMediaItems: List<VaultMediaItem> = emptyList(),
     val intruderPhotos: List<VaultPhoto> = emptyList(),
+    val decoyNotes: List<VaultNote> = emptyList(),
+    val decoyPasswords: List<VaultPassword> = emptyList(),
+    val decoyPhotos: List<VaultPhoto> = emptyList(),
+    val decoyMediaItems: List<VaultMediaItem> = emptyList(),
+    val isDecoyMode: Boolean = false,
     val isVaultUnlockedThisSession: Boolean = false,
     val pendingOpenVaultAfterUnlock: Boolean = false,
     val vaultInitialSegment: Int = 0,
     val currentTab: AppTab = AppTab.HOME,
     val isLockScreenVisible: Boolean = false,
     val isPinSetupVisible: Boolean = false,
+    val isDecoyPinSetupVisible: Boolean = false,
     val isRecoverySetupVisible: Boolean = false,
     val isBackupDialogVisible: Boolean = false,
     val isBackupBusy: Boolean = false,
@@ -69,17 +81,24 @@ data class LockUiState(
     val consecutiveFailures: Int = 0,
     val cooldownRemainingSeconds: Int = 0,
     val hasHardwareFingerprint: Boolean = false,
+    val hasRealBiometricAvailable: Boolean = false,
     val statusMessage: String? = null
 ) {
     val isCooldownActive: Boolean get() = cooldownRemainingSeconds > 0
     val isPinRequiredNow: Boolean
         get() = settings.hasPinSet && settings.requirePinAfterFails && consecutiveFailures >= 3 && !isCooldownActive
+    val activeVaultNotes: List<VaultNote> get() = if (isDecoyMode) decoyNotes else vaultNotes
+    val activeVaultPasswords: List<VaultPassword> get() = if (isDecoyMode) decoyPasswords else vaultPasswords
+    val activeVaultPhotos: List<VaultPhoto> get() = if (isDecoyMode) decoyPhotos else vaultPhotos
+    val activeVaultMediaItems: List<VaultMediaItem> get() = if (isDecoyMode) decoyMediaItems else vaultMediaItems
+    val activeIntruderPhotos: List<VaultPhoto> get() = if (isDecoyMode) emptyList() else intruderPhotos
 }
 
 class LockViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = LockPreferencesRepository(application.applicationContext)
-    private val vaultRepository = VaultRepository(application.applicationContext)
+    private val vaultRepository = VaultRepository(application.applicationContext, "private_vault")
+    private val decoyVaultRepository = VaultRepository(application.applicationContext, "decoy_vault")
     private val cloudBackupRepository = CloudBackupRepository(application.applicationContext)
     private val firebaseAuth = Firebase.auth
     val feedback = FeedbackHelper(application.applicationContext)
@@ -89,7 +108,8 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         LockUiState(
-            hasHardwareFingerprint = DeviceInfoHelper.hasHardwareFingerprintSensor(application.applicationContext)
+            hasHardwareFingerprint = DeviceInfoHelper.hasHardwareFingerprintSensor(application.applicationContext),
+            hasRealBiometricAvailable = BiometricAuthHelper.isAvailable(application.applicationContext)
         )
     )
     val uiState: StateFlow<LockUiState> = _uiState.asStateFlow()
@@ -141,13 +161,23 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
             val notes = vaultRepository.loadNotes()
             val passwords = vaultRepository.loadPasswords()
             val photos = vaultRepository.loadPhotos()
+            val media = vaultRepository.loadMediaFiles()
             val intruders = vaultRepository.loadIntruders()
+            val dNotes = decoyVaultRepository.loadNotes()
+            val dPasswords = decoyVaultRepository.loadPasswords()
+            val dPhotos = decoyVaultRepository.loadPhotos()
+            val dMedia = decoyVaultRepository.loadMediaFiles()
             _uiState.update {
                 it.copy(
                     vaultNotes = notes,
                     vaultPasswords = passwords,
                     vaultPhotos = photos,
-                    intruderPhotos = intruders
+                    vaultMediaItems = media,
+                    intruderPhotos = intruders,
+                    decoyNotes = dNotes,
+                    decoyPasswords = dPasswords,
+                    decoyPhotos = dPhotos,
+                    decoyMediaItems = dMedia
                 )
             }
         }
@@ -197,7 +227,7 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     fun showLockScreen() {
         val s = _uiState.value.settings
         feedback.onTapKey(s.vibrationEnabled, s.soundEnabled, s.vibrationStrength, s.soundVolume)
-        _uiState.update { it.copy(isLockScreenVisible = true, isVaultUnlockedThisSession = false) }
+        _uiState.update { it.copy(isLockScreenVisible = true, isVaultUnlockedThisSession = false, isDecoyMode = false) }
     }
 
     fun onAppPaused() {
@@ -207,6 +237,10 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppResumed() {
         val elapsed = System.currentTimeMillis() - backgroundedAtMillis
         val state = _uiState.value
+        val bioAvailable = BiometricAuthHelper.isAvailable(getApplication())
+        if (bioAvailable != state.hasRealBiometricAvailable) {
+            _uiState.update { it.copy(hasRealBiometricAvailable = bioAvailable) }
+        }
         if (
             backgroundedAtMillis > 0L &&
             elapsed > 800L &&
@@ -215,10 +249,11 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
             state.settings.autoLockOnResume &&
             state.settings.hasSeenWelcome &&
             !state.isPinSetupVisible &&
+            !state.isDecoyPinSetupVisible &&
             !state.isRecoverySetupVisible &&
             !state.isBackupDialogVisible
         ) {
-            _uiState.update { it.copy(isLockScreenVisible = true, isVaultUnlockedThisSession = false) }
+            _uiState.update { it.copy(isLockScreenVisible = true, isVaultUnlockedThisSession = false, isDecoyMode = false) }
         }
     }
 
@@ -268,20 +303,22 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun handleSuccess(method: ScanMethod) {
+    private fun handleSuccess(method: ScanMethod, decoyMode: Boolean = false) {
         val now = System.currentTimeMillis()
-        viewModelScope.launch {
-            repository.appendScanLog(
-                ScanLogEntry(
-                    id = now,
-                    timestampMillis = now,
-                    method = method,
-                    success = true,
-                    detailCode = "verified"
+        if (!decoyMode) {
+            viewModelScope.launch {
+                repository.appendScanLog(
+                    ScanLogEntry(
+                        id = now,
+                        timestampMillis = now,
+                        method = method,
+                        success = true,
+                        detailCode = "verified"
+                    )
                 )
-            )
-            if (_uiState.value.settings.cooldownEndMillis > 0L) {
-                repository.updateCooldownEndMillis(0L)
+                if (_uiState.value.settings.cooldownEndMillis > 0L) {
+                    repository.updateCooldownEndMillis(0L)
+                }
             }
         }
         _uiState.update { state ->
@@ -290,6 +327,7 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
                 cooldownRemainingSeconds = 0,
                 isLockScreenVisible = false,
                 isVaultUnlockedThisSession = true,
+                isDecoyMode = decoyMode,
                 currentTab = if (state.pendingOpenVaultAfterUnlock) AppTab.VAULT else state.currentTab,
                 pendingOpenVaultAfterUnlock = false
             )
@@ -297,25 +335,37 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun recordFingerprintAttempt(success: Boolean, detailCode: String, lifecycleOwner: LifecycleOwner?) {
-        if (success) handleSuccess(ScanMethod.FINGERPRINT)
+        if (success) handleSuccess(ScanMethod.FINGERPRINT, decoyMode = false)
         else handleFailure(ScanMethod.FINGERPRINT, detailCode, lifecycleOwner)
+    }
+
+    fun onBiometricUnlockSucceeded() {
+        val s = _uiState.value.settings
+        feedback.onScanSuccess(s.vibrationEnabled, s.soundEnabled, s.vibrationStrength, s.soundVolume, s.soundPreset)
+        handleSuccess(ScanMethod.FINGERPRINT, decoyMode = false)
     }
 
     fun verifyPin(enteredPin: String, lifecycleOwner: LifecycleOwner?): Boolean {
         val state = _uiState.value
         if (state.isCooldownActive) return false
         val settings = state.settings
-        val hash = settings.pinHash ?: return false
-        val salt = settings.pinSalt ?: return false
-        val matched = SecurityUtils.verifyPin(enteredPin, hash, salt)
-        if (matched) {
+        val realHash = settings.pinHash
+        val realSalt = settings.pinSalt
+        if (!realHash.isNullOrBlank() && !realSalt.isNullOrBlank() && SecurityUtils.verifyPin(enteredPin, realHash, realSalt)) {
             feedback.onScanSuccess(settings.vibrationEnabled, settings.soundEnabled, settings.vibrationStrength, settings.soundVolume, settings.soundPreset)
-            handleSuccess(ScanMethod.PIN)
-        } else {
-            feedback.onScanError(settings.vibrationEnabled, settings.soundEnabled, settings.vibrationStrength, settings.soundVolume)
-            handleFailure(ScanMethod.PIN, "wrong_pin", lifecycleOwner)
+            handleSuccess(ScanMethod.PIN, decoyMode = false)
+            return true
         }
-        return matched
+        val decoyHash = settings.decoyPinHash
+        val decoySalt = settings.decoyPinSalt
+        if (!decoyHash.isNullOrBlank() && !decoySalt.isNullOrBlank() && SecurityUtils.verifyPin(enteredPin, decoyHash, decoySalt)) {
+            feedback.onScanSuccess(settings.vibrationEnabled, settings.soundEnabled, settings.vibrationStrength, settings.soundVolume, settings.soundPreset)
+            handleSuccess(ScanMethod.PIN, decoyMode = true)
+            return true
+        }
+        feedback.onScanError(settings.vibrationEnabled, settings.soundEnabled, settings.vibrationStrength, settings.soundVolume)
+        handleFailure(ScanMethod.PIN, "wrong_pin", lifecycleOwner)
+        return false
     }
 
     fun verifyRecoveryAndResetPin(answer: String): Boolean {
@@ -353,12 +403,16 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Vault Notes
+    private fun activeVaultRepo(): VaultRepository =
+        if (_uiState.value.isDecoyMode) decoyVaultRepository else vaultRepository
+
     fun saveVaultNote(existingId: String?, title: String, content: String, category: NoteCategory, message: String) {
         val cleanTitle = title.trim()
         val cleanContent = content.trim()
         if (cleanTitle.isEmpty() && cleanContent.isEmpty()) return
         val now = System.currentTimeMillis()
-        val current = _uiState.value.vaultNotes.toMutableList()
+        val isDecoy = _uiState.value.isDecoyMode
+        val current = (if (isDecoy) _uiState.value.decoyNotes else _uiState.value.vaultNotes).toMutableList()
         val updatedItem = VaultNote(
             id = existingId ?: UUID.randomUUID().toString(),
             title = cleanTitle,
@@ -369,19 +423,26 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
         val idx = existingId?.let { id -> current.indexOfFirst { it.id == id } } ?: -1
         if (idx >= 0) current[idx] = updatedItem else current.add(0, updatedItem)
         val sorted = current.sortedByDescending { it.updatedAtMillis }
-        _uiState.update { it.copy(vaultNotes = sorted, statusMessage = message) }
+        _uiState.update {
+            if (isDecoy) it.copy(decoyNotes = sorted, statusMessage = message)
+            else it.copy(vaultNotes = sorted, statusMessage = message)
+        }
         viewModelScope.launch {
-            vaultRepository.saveNotes(sorted)
-            scheduleAutoCloudBackup()
+            activeVaultRepo().saveNotes(sorted)
+            if (!isDecoy) scheduleAutoCloudBackup()
         }
     }
 
     fun deleteVaultNote(noteId: String, message: String) {
-        val updated = _uiState.value.vaultNotes.filterNot { it.id == noteId }
-        _uiState.update { it.copy(vaultNotes = updated, statusMessage = message) }
+        val isDecoy = _uiState.value.isDecoyMode
+        val updated = (if (isDecoy) _uiState.value.decoyNotes else _uiState.value.vaultNotes).filterNot { it.id == noteId }
+        _uiState.update {
+            if (isDecoy) it.copy(decoyNotes = updated, statusMessage = message)
+            else it.copy(vaultNotes = updated, statusMessage = message)
+        }
         viewModelScope.launch {
-            vaultRepository.saveNotes(updated)
-            scheduleAutoCloudBackup()
+            activeVaultRepo().saveNotes(updated)
+            if (!isDecoy) scheduleAutoCloudBackup()
         }
     }
 
@@ -389,7 +450,8 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     fun saveVaultPassword(existingId: String?, service: String, username: String, secret: String, message: String) {
         if (service.isBlank() || secret.isBlank()) return
         val now = System.currentTimeMillis()
-        val current = _uiState.value.vaultPasswords.toMutableList()
+        val isDecoy = _uiState.value.isDecoyMode
+        val current = (if (isDecoy) _uiState.value.decoyPasswords else _uiState.value.vaultPasswords).toMutableList()
         val item = VaultPassword(
             id = existingId ?: UUID.randomUUID().toString(),
             service = service.trim(),
@@ -400,36 +462,75 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
         val idx = existingId?.let { id -> current.indexOfFirst { it.id == id } } ?: -1
         if (idx >= 0) current[idx] = item else current.add(0, item)
         val sorted = current.sortedByDescending { it.updatedAtMillis }
-        _uiState.update { it.copy(vaultPasswords = sorted, statusMessage = message) }
+        _uiState.update {
+            if (isDecoy) it.copy(decoyPasswords = sorted, statusMessage = message)
+            else it.copy(vaultPasswords = sorted, statusMessage = message)
+        }
         viewModelScope.launch {
-            vaultRepository.savePasswords(sorted)
-            scheduleAutoCloudBackup()
+            activeVaultRepo().savePasswords(sorted)
+            if (!isDecoy) scheduleAutoCloudBackup()
         }
     }
 
     fun deleteVaultPassword(id: String, message: String) {
-        val updated = _uiState.value.vaultPasswords.filterNot { it.id == id }
-        _uiState.update { it.copy(vaultPasswords = updated, statusMessage = message) }
+        val isDecoy = _uiState.value.isDecoyMode
+        val updated = (if (isDecoy) _uiState.value.decoyPasswords else _uiState.value.vaultPasswords).filterNot { it.id == id }
+        _uiState.update {
+            if (isDecoy) it.copy(decoyPasswords = updated, statusMessage = message)
+            else it.copy(vaultPasswords = updated, statusMessage = message)
+        }
         viewModelScope.launch {
-            vaultRepository.savePasswords(updated)
-            scheduleAutoCloudBackup()
+            activeVaultRepo().savePasswords(updated)
+            if (!isDecoy) scheduleAutoCloudBackup()
         }
     }
 
-    // Vault Photos & Intruders
+    // Vault Photos, Hidden Media & Intruders
     fun importVaultPhoto(uri: Uri, successMessage: String) {
+        val isDecoy = _uiState.value.isDecoyMode
         viewModelScope.launch {
-            val added = vaultRepository.importPhoto(uri)
+            val added = (if (isDecoy) decoyVaultRepository else vaultRepository).importPhoto(uri)
             if (added != null) {
-                _uiState.update { it.copy(vaultPhotos = listOf(added) + it.vaultPhotos, statusMessage = successMessage) }
+                _uiState.update {
+                    if (isDecoy) it.copy(decoyPhotos = listOf(added) + it.decoyPhotos, statusMessage = successMessage)
+                    else it.copy(vaultPhotos = listOf(added) + it.vaultPhotos, statusMessage = successMessage)
+                }
             }
         }
     }
 
     fun deleteVaultPhoto(photo: VaultPhoto, message: String) {
+        val isDecoy = _uiState.value.isDecoyMode
         viewModelScope.launch {
-            val updated = vaultRepository.deletePhoto(photo)
-            _uiState.update { it.copy(vaultPhotos = updated, statusMessage = message) }
+            val updated = (if (isDecoy) decoyVaultRepository else vaultRepository).deletePhoto(photo)
+            _uiState.update {
+                if (isDecoy) it.copy(decoyPhotos = updated, statusMessage = message)
+                else it.copy(vaultPhotos = updated, statusMessage = message)
+            }
+        }
+    }
+
+    fun importVaultMedia(uri: Uri, fileType: VaultFileType, successMessage: String) {
+        val isDecoy = _uiState.value.isDecoyMode
+        viewModelScope.launch {
+            val added = (if (isDecoy) decoyVaultRepository else vaultRepository).importMediaFile(uri, fileType)
+            if (added != null) {
+                _uiState.update {
+                    if (isDecoy) it.copy(decoyMediaItems = listOf(added) + it.decoyMediaItems, statusMessage = successMessage)
+                    else it.copy(vaultMediaItems = listOf(added) + it.vaultMediaItems, statusMessage = successMessage)
+                }
+            }
+        }
+    }
+
+    fun deleteVaultMedia(item: VaultMediaItem, message: String) {
+        val isDecoy = _uiState.value.isDecoyMode
+        viewModelScope.launch {
+            val updated = (if (isDecoy) decoyVaultRepository else vaultRepository).deleteMediaFile(item)
+            _uiState.update {
+                if (isDecoy) it.copy(decoyMediaItems = updated, statusMessage = message)
+                else it.copy(vaultMediaItems = updated, statusMessage = message)
+            }
         }
     }
 
@@ -446,9 +547,15 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openPinSetup() { _uiState.update { it.copy(isPinSetupVisible = true) } }
     fun closePinSetup() { _uiState.update { it.copy(isPinSetupVisible = false) } }
+    fun openDecoyPinSetup() { _uiState.update { it.copy(isDecoyPinSetupVisible = true) } }
+    fun closeDecoyPinSetup() { _uiState.update { it.copy(isDecoyPinSetupVisible = false) } }
     fun openRecoverySetup() { _uiState.update { it.copy(isRecoverySetupVisible = true) } }
     fun closeRecoverySetup() { _uiState.update { it.copy(isRecoverySetupVisible = false) } }
-    fun openBackupDialog() { _uiState.update { it.copy(isBackupDialogVisible = true) } }
+    fun openBackupDialog() {
+        if (!_uiState.value.isDecoyMode) {
+            _uiState.update { it.copy(isBackupDialogVisible = true) }
+        }
+    }
     fun closeBackupDialog() {
         if (!_uiState.value.isBackupBusy) {
             _uiState.update { it.copy(isBackupDialogVisible = false) }
@@ -773,9 +880,36 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     fun removePin(message: String) {
         viewModelScope.launch {
             repository.clearPin()
+            repository.clearDecoyPin()
             _uiState.update { it.copy(consecutiveFailures = 0, statusMessage = message) }
         }
     }
+
+    fun saveNewDecoyPin(pin: String, savedMessage: String, samePinError: String) {
+        val settings = _uiState.value.settings
+        val realHash = settings.pinHash
+        val realSalt = settings.pinSalt
+        if (!realHash.isNullOrBlank() && !realSalt.isNullOrBlank() && SecurityUtils.verifyPin(pin, realHash, realSalt)) {
+            _uiState.update { it.copy(statusMessage = samePinError) }
+            return
+        }
+        viewModelScope.launch {
+            val salt = SecurityUtils.generateSalt()
+            val hash = SecurityUtils.hashPin(pin, salt)
+            repository.saveDecoyPinHash(hash, salt)
+            _uiState.update { it.copy(isDecoyPinSetupVisible = false, statusMessage = savedMessage) }
+        }
+    }
+
+    fun removeDecoyPin(message: String) {
+        viewModelScope.launch {
+            repository.clearDecoyPin()
+            _uiState.update { it.copy(isDecoyMode = false, statusMessage = message) }
+        }
+    }
+
+    fun setScannerShape(shape: ScannerShape) { viewModelScope.launch { repository.updateScannerShape(shape) } }
+    fun setRealBiometricEnabled(enabled: Boolean) { viewModelScope.launch { repository.updateRealBiometricEnabled(enabled) } }
 
     fun dismissStatusMessage() { _uiState.update { it.copy(statusMessage = null) } }
     fun markWelcomeSeen() { viewModelScope.launch { repository.markWelcomeSeen() } }
@@ -868,6 +1002,17 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setShowDateBattery(enabled: Boolean) { viewModelScope.launch { repository.updateShowDateBattery(enabled) } }
     fun setDoubleTapToLock(enabled: Boolean) { viewModelScope.launch { repository.updateDoubleTapToLock(enabled) } }
+    fun setScreenWakeOverlayEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateScreenWakeOverlayEnabled(enabled)
+            val app = getApplication<Application>()
+            if (enabled) {
+                ScreenWakeLockService.start(app)
+            } else {
+                ScreenWakeLockService.stop(app)
+            }
+        }
+    }
     fun setIntruderSelfie(enabled: Boolean) { viewModelScope.launch { repository.updateIntruderSelfie(enabled) } }
     fun setCooldownEnabled(enabled: Boolean) {
         viewModelScope.launch {

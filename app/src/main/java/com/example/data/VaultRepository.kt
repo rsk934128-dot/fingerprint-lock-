@@ -2,7 +2,10 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.example.model.NoteCategory
+import com.example.model.VaultFileType
+import com.example.model.VaultMediaItem
 import com.example.model.VaultNote
 import com.example.model.VaultPassword
 import com.example.model.VaultPhoto
@@ -15,14 +18,19 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-class VaultRepository(private val context: Context) {
+class VaultRepository(
+    private val context: Context,
+    rootName: String = "private_vault"
+) {
 
-    private val vaultDir: File = File(context.filesDir, "private_vault").apply { mkdirs() }
+    private val vaultDir: File = File(context.filesDir, rootName).apply { mkdirs() }
     private val photosDir: File = File(vaultDir, "photos").apply { mkdirs() }
+    private val mediaDir: File = File(vaultDir, "media").apply { mkdirs() }
     val intrudersDir: File = File(vaultDir, "intruders").apply { mkdirs() }
     private val notesFile: File = File(vaultDir, "notes.enc")
     private val passwordsFile: File = File(vaultDir, "passwords.enc")
     private val photosIndexFile: File = File(vaultDir, "photos.json")
+    private val mediaIndexFile: File = File(vaultDir, "media.json")
     private val intrudersIndexFile: File = File(vaultDir, "intruders.json")
 
     suspend fun loadNotes(): List<VaultNote> = withContext(Dispatchers.IO) {
@@ -143,6 +151,94 @@ class VaultRepository(private val context: Context) {
         val updated = loadIntruders().filterNot { it.id == photo.id }
         writePhotoIndex(intrudersIndexFile, updated)
         updated
+    }
+
+    suspend fun loadMediaFiles(): List<VaultMediaItem> = withContext(Dispatchers.IO) {
+        if (!mediaIndexFile.exists()) return@withContext emptyList()
+        runCatching {
+            val arr = JSONArray(mediaIndexFile.readText(Charsets.UTF_8))
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val path = obj.optString("path")
+                    val file = File(path)
+                    if (file.exists()) {
+                        add(
+                            VaultMediaItem(
+                                id = obj.optString("id"),
+                                name = obj.optString("name", file.name),
+                                mimeType = obj.optString("mime", "application/octet-stream"),
+                                filePath = path,
+                                fileType = VaultFileType.fromId(obj.optString("type")),
+                                sizeBytes = obj.optLong("size", file.length()),
+                                addedAtMillis = obj.optLong("addedAt", 0L)
+                            )
+                        )
+                    }
+                }
+            }.sortedByDescending { it.addedAtMillis }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun importMediaFile(sourceUri: Uri, fileType: VaultFileType): VaultMediaItem? = withContext(Dispatchers.IO) {
+        runCatching {
+            val id = UUID.randomUUID().toString()
+            val displayName = resolveDisplayName(sourceUri) ?: if (fileType == VaultFileType.VIDEO) "video_$id.mp4" else "document_$id"
+            val safeExt = displayName.substringAfterLast('.', missingDelimiterValue = "").take(10).lowercase()
+            val destName = if (safeExt.isNotBlank()) "file_${id}.$safeExt" else "file_$id"
+            val dest = File(mediaDir, destName)
+            val mimeType = context.contentResolver.getType(sourceUri)
+                ?: if (fileType == VaultFileType.VIDEO) "video/*" else "application/octet-stream"
+
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            } ?: return@withContext null
+
+            val entry = VaultMediaItem(
+                id = id,
+                name = displayName,
+                mimeType = mimeType,
+                filePath = dest.absolutePath,
+                fileType = fileType,
+                sizeBytes = dest.length(),
+                addedAtMillis = System.currentTimeMillis()
+            )
+            val updated = listOf(entry) + loadMediaFiles()
+            writeMediaIndex(updated)
+            entry
+        }.getOrNull()
+    }
+
+    suspend fun deleteMediaFile(item: VaultMediaItem): List<VaultMediaItem> = withContext(Dispatchers.IO) {
+        runCatching { File(item.filePath).delete() }
+        val updated = loadMediaFiles().filterNot { it.id == item.id }
+        writeMediaIndex(updated)
+        updated
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    private fun writeMediaIndex(items: List<VaultMediaItem>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("name", item.name)
+                    .put("mime", item.mimeType)
+                    .put("path", item.filePath)
+                    .put("type", item.fileType.id)
+                    .put("size", item.sizeBytes)
+                    .put("addedAt", item.addedAtMillis)
+            )
+        }
+        writeAtomic(mediaIndexFile, arr.toString())
     }
 
     private suspend fun loadPhotoIndex(indexFile: File): List<VaultPhoto> = withContext(Dispatchers.IO) {

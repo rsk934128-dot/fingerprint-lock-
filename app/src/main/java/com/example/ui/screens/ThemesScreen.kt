@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ClockStyle
 import com.example.model.LockSettings
+import com.example.model.ScannerShape
 import com.example.model.ScannerStyle
 import com.example.model.WallpaperOption
 import com.example.ui.components.FingerprintScannerCanvas
@@ -77,6 +78,7 @@ fun ThemesScreen(
     settings: LockSettings,
     strings: UiStrings,
     onSelectScannerStyle: (ScannerStyle) -> Unit,
+    onSelectScannerShape: (ScannerShape) -> Unit,
     onSelectClockStyle: (ClockStyle) -> Unit,
     onChangeCustomMessage: (String) -> Unit,
     onToggleAodDim: (Boolean) -> Unit,
@@ -133,12 +135,30 @@ fun ThemesScreen(
                 val styles = ScannerStyle.entries
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ScannerStyleCard(styles[0], settings.scannerStyle == styles[0], strings, { onSelectScannerStyle(styles[0]) }, Modifier.weight(1f))
-                        ScannerStyleCard(styles[1], settings.scannerStyle == styles[1], strings, { onSelectScannerStyle(styles[1]) }, Modifier.weight(1f))
+                        ScannerStyleCard(styles[0], settings.scannerShape, settings.scannerStyle == styles[0], strings, { onSelectScannerStyle(styles[0]) }, Modifier.weight(1f))
+                        ScannerStyleCard(styles[1], settings.scannerShape, settings.scannerStyle == styles[1], strings, { onSelectScannerStyle(styles[1]) }, Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ScannerStyleCard(styles[2], settings.scannerStyle == styles[2], strings, { onSelectScannerStyle(styles[2]) }, Modifier.weight(1f))
-                        ScannerStyleCard(styles[3], settings.scannerStyle == styles[3], strings, { onSelectScannerStyle(styles[3]) }, Modifier.weight(1f))
+                        ScannerStyleCard(styles[2], settings.scannerShape, settings.scannerStyle == styles[2], strings, { onSelectScannerStyle(styles[2]) }, Modifier.weight(1f))
+                        ScannerStyleCard(styles[3], settings.scannerShape, settings.scannerStyle == styles[3], strings, { onSelectScannerStyle(styles[3]) }, Modifier.weight(1f))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(strings.upgrades.scannerShapeSection, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ScannerShape.entries) { shape ->
+                        val selected = settings.scannerShape == shape
+                        androidx.compose.material3.FilterChip(
+                            selected = selected,
+                            onClick = { onSelectScannerShape(shape) },
+                            label = { Text(strings.upgrades.scannerShapeName(shape)) },
+                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("scanner_shape_${shape.id}")
+                        )
                     }
                 }
             }
@@ -526,7 +546,9 @@ fun ThemesScreen(
                                 style = settings.scannerStyle,
                                 visualState = ScannerVisualState.IDLE,
                                 progress = 0.6f,
+                                shape = settings.scannerShape,
                                 isCharging = true,
+                                batteryPercent = battery.percentage,
                                 dimmed = settings.aodDimMode,
                                 size = scaledSize
                             )
@@ -579,6 +601,7 @@ fun ThemesScreen(
 @Composable
 private fun ScannerStyleCard(
     style: ScannerStyle,
+    shape: ScannerShape,
     selected: Boolean,
     strings: UiStrings,
     onClick: () -> Unit,
@@ -622,6 +645,7 @@ private fun ScannerStyleCard(
                     style = style,
                     visualState = ScannerVisualState.IDLE,
                     progress = 0.68f,
+                    shape = shape,
                     size = 86.dp
                 )
                 Spacer(modifier = Modifier.height(8.dp))

@@ -17,12 +17,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.ScannerShape
 import com.example.model.ScannerStyle
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.ScannerPalette
@@ -45,10 +47,12 @@ fun FingerprintScannerCanvas(
     style: ScannerStyle,
     visualState: ScannerVisualState,
     progress: Float,
+    shape: ScannerShape = ScannerShape.CLASSIC_RIDGE,
     currentBeat: Int = 0,
     targetBeat: Int = 2,
     showBeatDots: Boolean = false,
     isCharging: Boolean = false,
+    batteryPercent: Int = 100,
     dimmed: Boolean = false,
     size: Dp = 110.dp,
     modifier: Modifier = Modifier
@@ -165,6 +169,7 @@ fun FingerprintScannerCanvas(
                 radius = ringRadius + minDim * 0.088f,
                 minDim = minDim,
                 angle = chargeSpin,
+                batteryPercent = batteryPercent,
                 dimAlpha = dimAlpha
             )
         }
@@ -239,24 +244,45 @@ fun FingerprintScannerCanvas(
             }
         }
 
-        // 8. Fingerprint ridges or checkmark on success
+        // 8. Selected scanner core geometry or checkmark on success
         if (visualState == ScannerVisualState.SUCCESS) {
             drawSuccessCheckmark(center, coreRadius * 0.56f, minDim * 0.045f, SuccessEmerald)
         } else {
-            drawFingerprintRidges(
-                center = center,
-                maxRadius = coreRadius * 0.72f,
-                strokeWidth = minDim * 0.021f,
-                primary = activePrimary.copy(alpha = dimAlpha),
-                secondary = activeSecondary.copy(alpha = dimAlpha),
-                glowProgress = when {
-                    visualState == ScannerVisualState.ERROR -> 1f
-                    visualState == ScannerVisualState.COOLDOWN -> 0.25f
-                    isScanning -> (0.25f + progress * 0.75f)
-                    else -> 0.55f + breathe * 0.25f
-                },
-                palette = palette
-            )
+            val glowProgress = when {
+                visualState == ScannerVisualState.ERROR -> 1f
+                visualState == ScannerVisualState.COOLDOWN -> 0.25f
+                isScanning -> (0.25f + progress * 0.75f)
+                else -> 0.55f + breathe * 0.25f
+            }
+            when (shape) {
+                ScannerShape.CLASSIC_RIDGE -> drawFingerprintRidges(
+                    center = center,
+                    maxRadius = coreRadius * 0.72f,
+                    strokeWidth = minDim * 0.021f,
+                    primary = activePrimary.copy(alpha = dimAlpha),
+                    secondary = activeSecondary.copy(alpha = dimAlpha),
+                    glowProgress = glowProgress,
+                    palette = palette
+                )
+                ScannerShape.HEX_GRID -> drawHexGridCore(
+                    center = center,
+                    maxRadius = coreRadius * 0.76f,
+                    strokeWidth = minDim * 0.015f,
+                    primary = activePrimary.copy(alpha = dimAlpha),
+                    secondary = activeSecondary.copy(alpha = dimAlpha),
+                    spinAngle = spinAngle * 0.35f,
+                    glowProgress = glowProgress
+                )
+                ScannerShape.IRIS_RING -> drawIrisApertureCore(
+                    center = center,
+                    maxRadius = coreRadius * 0.76f,
+                    strokeWidth = minDim * 0.017f,
+                    primary = activePrimary.copy(alpha = dimAlpha),
+                    secondary = activeSecondary.copy(alpha = dimAlpha),
+                    spinAngle = spinAngle * 0.55f,
+                    glowProgress = glowProgress
+                )
+            }
         }
 
         // 9. Simulated biometric minutiae lock-on points during active scanning
@@ -297,8 +323,25 @@ private fun DrawScope.drawChargingRing(
     radius: Float,
     minDim: Float,
     angle: Float,
+    batteryPercent: Int,
     dimAlpha: Float
 ) {
+    // Live battery fill track & sweep
+    drawCircle(
+        color = SuccessEmerald.copy(alpha = 0.16f * dimAlpha),
+        radius = radius,
+        center = center,
+        style = Stroke(width = minDim * 0.018f)
+    )
+    drawArc(
+        color = SuccessEmerald.copy(alpha = 0.55f * dimAlpha),
+        startAngle = -90f,
+        sweepAngle = (batteryPercent.coerceIn(0, 100) / 100f) * 360f,
+        useCenter = false,
+        topLeft = Offset(center.x - radius, center.y - radius),
+        size = Size(radius * 2f, radius * 2f),
+        style = Stroke(width = minDim * 0.020f, cap = StrokeCap.Round)
+    )
     rotate(degrees = angle, pivot = center) {
         drawArc(
             brush = Brush.sweepGradient(
@@ -568,6 +611,110 @@ private fun DrawScope.drawSuccessCheckmark(
     drawLine(color = color, start = mid, end = end, strokeWidth = strokeWidth, cap = StrokeCap.Round)
 }
 
+private fun DrawScope.drawHexGridCore(
+    center: Offset,
+    maxRadius: Float,
+    strokeWidth: Float,
+    primary: Color,
+    secondary: Color,
+    spinAngle: Float,
+    glowProgress: Float
+) {
+    val layers = listOf(0.32f, 0.60f, 0.90f)
+    layers.forEachIndexed { idx, ratio ->
+        val r = maxRadius * ratio
+        val layerLit = (glowProgress * 3.2f - idx).coerceIn(0f, 1f)
+        val color = if (idx % 2 == 0) primary else secondary
+        val path = Path()
+        for (i in 0 until 6) {
+            val angleDeg = (spinAngle * if (idx % 2 == 0) 1f else -1f) + i * 60f - 30f
+            val rad = angleDeg * (PI / 180.0)
+            val x = center.x + (r * cos(rad)).toFloat()
+            val y = center.y + (r * sin(rad)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(
+            path = path,
+            color = color.copy(alpha = 0.34f + layerLit * 0.66f),
+            style = Stroke(width = strokeWidth * (1.2f - idx * 0.12f), cap = StrokeCap.Round)
+        )
+    }
+    // Connecting radial grid spokes
+    for (i in 0 until 6) {
+        val rad = (i * 60f + spinAngle - 30f) * (PI / 180.0)
+        val start = Offset(
+            center.x + (maxRadius * 0.32f * cos(rad)).toFloat(),
+            center.y + (maxRadius * 0.32f * sin(rad)).toFloat()
+        )
+        val end = Offset(
+            center.x + (maxRadius * 0.90f * cos(rad)).toFloat(),
+            center.y + (maxRadius * 0.90f * sin(rad)).toFloat()
+        )
+        drawLine(
+            color = primary.copy(alpha = 0.32f + glowProgress * 0.35f),
+            start = start,
+            end = end,
+            strokeWidth = strokeWidth * 0.7f,
+            cap = StrokeCap.Round
+        )
+    }
+    drawCircle(
+        color = primary.copy(alpha = 0.75f + glowProgress * 0.25f),
+        radius = maxRadius * 0.12f,
+        center = center
+    )
+}
+
+private fun DrawScope.drawIrisApertureCore(
+    center: Offset,
+    maxRadius: Float,
+    strokeWidth: Float,
+    primary: Color,
+    secondary: Color,
+    spinAngle: Float,
+    glowProgress: Float
+) {
+    drawCircle(
+        color = secondary.copy(alpha = 0.35f + glowProgress * 0.3f),
+        radius = maxRadius * 0.92f,
+        center = center,
+        style = Stroke(width = strokeWidth)
+    )
+    val blades = 8
+    val innerR = maxRadius * (0.28f + (1f - glowProgress) * 0.14f)
+    rotate(degrees = spinAngle, pivot = center) {
+        for (i in 0 until blades) {
+            val a1 = (i * (360f / blades)) * (PI / 180.0)
+            val a2 = (i * (360f / blades) + 38f) * (PI / 180.0)
+            val start = Offset(center.x + (innerR * cos(a1)).toFloat(), center.y + (innerR * sin(a1)).toFloat())
+            val end = Offset(center.x + (maxRadius * 0.90f * cos(a2)).toFloat(), center.y + (maxRadius * 0.90f * sin(a2)).toFloat())
+            drawLine(
+                color = (if (i % 2 == 0) primary else secondary).copy(alpha = 0.45f + glowProgress * 0.55f),
+                start = start,
+                end = end,
+                strokeWidth = strokeWidth * 0.92f,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+    drawCircle(
+        color = primary.copy(alpha = 0.5f + glowProgress * 0.5f),
+        radius = innerR,
+        center = center,
+        style = Stroke(width = strokeWidth * 1.15f)
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(primary.copy(alpha = 0.65f), Color.Transparent),
+            center = center,
+            radius = innerR * 0.9f
+        ),
+        radius = innerR * 0.9f,
+        center = center
+    )
+}
+
 private fun DrawScope.drawBiometricMinutiaeNodes(
     center: Offset,
     maxRadius: Float,
@@ -604,4 +751,5 @@ private fun DrawScope.drawBiometricMinutiaeNodes(
         )
     }
 }
+
 

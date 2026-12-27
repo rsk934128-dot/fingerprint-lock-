@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="private_vault_media"
+        path="private_vault/" />
+    <files-path
+        name="decoy_vault_media"
+        path="decoy_vault/" />
+</paths>

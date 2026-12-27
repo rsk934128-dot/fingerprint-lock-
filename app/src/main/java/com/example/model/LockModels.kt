@@ -102,6 +102,31 @@ enum class HapticPattern(val id: String) {
     }
 }
 
+enum class ScannerShape(val id: String) {
+    CLASSIC_RIDGE("classic_ridge"),
+    HEX_GRID("hex_grid"),
+    IRIS_RING("iris_ring");
+
+    companion object {
+        fun fromId(id: String?): ScannerShape = entries.find { it.id == id } ?: CLASSIC_RIDGE
+    }
+}
+
+enum class VaultFileType(val id: String) {
+    VIDEO("video"),
+    DOCUMENT("document");
+
+    companion object {
+        fun fromId(id: String?): VaultFileType = entries.find { it.id == id } ?: DOCUMENT
+    }
+}
+
+enum class PinVerifyResult {
+    WRONG,
+    REAL_UNLOCK,
+    DECOY_UNLOCK
+}
+
 enum class UnlockMode(val id: String) {
     EASY_HOLD("easy_hold"),
     SECRET_BEAT("secret_beat"),
@@ -178,10 +203,21 @@ data class VaultPhoto(
     val addedAtMillis: Long
 )
 
+data class VaultMediaItem(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val filePath: String,
+    val fileType: VaultFileType,
+    val sizeBytes: Long,
+    val addedAtMillis: Long
+)
+
 data class LockSettings(
     val isLockEnabled: Boolean = true,
     val autoLockOnResume: Boolean = true,
     val scannerStyle: ScannerStyle = ScannerStyle.CYBER_CYAN,
+    val scannerShape: ScannerShape = ScannerShape.CLASSIC_RIDGE,
     val wallpaperOption: WallpaperOption = WallpaperOption.AURORA,
     val customWallpaperUri: String? = null,
     val clockStyle: ClockStyle = ClockStyle.DIGITAL_BOLD,
@@ -204,16 +240,20 @@ data class LockSettings(
     val customHapticDurationMs: Int = 40,
     val customHapticGapMs: Int = 70,
     val biometricHudEnabled: Boolean = true,
+    val realBiometricEnabled: Boolean = false,
     val soundEnabled: Boolean = true,
     val soundVolume: Float = 0.55f,
     val soundPreset: ScanSoundPreset = ScanSoundPreset.SCIFI,
     val showDateBattery: Boolean = true,
     val doubleTapToLock: Boolean = true,
+    val screenWakeOverlayEnabled: Boolean = false,
     val cooldownEnabled: Boolean = true,
     val cooldownEndMillis: Long = 0L,
     val intruderSelfieEnabled: Boolean = false,
     val pinHash: String? = null,
     val pinSalt: String? = null,
+    val decoyPinHash: String? = null,
+    val decoyPinSalt: String? = null,
     val recoveryQuestionIndex: Int = 0,
     val recoveryAnswerHash: String? = null,
     val recoveryAnswerSalt: String? = null,
@@ -225,6 +265,7 @@ data class LockSettings(
     val hasSeenWelcome: Boolean = false
 ) {
     val hasPinSet: Boolean get() = !pinHash.isNullOrBlank() && !pinSalt.isNullOrBlank()
+    val hasDecoyPinSet: Boolean get() = !decoyPinHash.isNullOrBlank() && !decoyPinSalt.isNullOrBlank()
     val hasRecoverySet: Boolean get() = !recoveryAnswerHash.isNullOrBlank() && !recoveryAnswerSalt.isNullOrBlank()
     val hasCloudPassphrase: Boolean get() = !encryptedCloudPassphrase.isNullOrBlank()
 }

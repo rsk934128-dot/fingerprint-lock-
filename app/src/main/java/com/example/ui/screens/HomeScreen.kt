@@ -294,7 +294,9 @@ fun HomeScreen(
                                 style = settings.scannerStyle,
                                 visualState = ScannerVisualState.IDLE,
                                 progress = 0.72f,
+                                shape = settings.scannerShape,
                                 isCharging = battery.isCharging,
+                                batteryPercent = battery.percentage,
                                 dimmed = settings.aodDimMode,
                                 size = 120.dp
                             )

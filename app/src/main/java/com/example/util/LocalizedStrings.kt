@@ -5,6 +5,7 @@ import com.example.model.ClockStyle
 import com.example.model.HapticPattern
 import com.example.model.NoteCategory
 import com.example.model.ScanSoundPreset
+import com.example.model.ScannerShape
 import com.example.model.ScannerStyle
 import com.example.model.UnlockMode
 import com.example.model.WallpaperOption
@@ -74,6 +75,56 @@ class HapticSimStrings(
     val simStageMinutiae: String,
     val simStageMatch: String,
     val simRidgesCount: (Int) -> String
+)
+
+class WakeOverlayStrings(
+    val wakeOverlayTitle: String,
+    val wakeOverlayDesc: String,
+    val wakeOverlayPermissionHint: String,
+    val wakeOverlayGrantButton: String,
+    val wakeOverlayActiveBadge: String,
+    val wakeOverlayNotifTitle: String,
+    val wakeOverlayNotifText: String,
+    val wakeOverlayNotifStop: String
+)
+
+class UpgradeStrings(
+    val realBioTitle: String,
+    val realBioDesc: String,
+    val realBioUnavailable: String,
+    val realBioButton: String,
+    val realBioPromptTitle: String,
+    val realBioPromptSubtitle: String,
+    val decoyPinTitle: String,
+    val decoyPinSubSet: String,
+    val decoyPinSubEmpty: String,
+    val decoyPinSetAction: String,
+    val decoyPinSameError: String,
+    val decoyPinSavedToast: String,
+    val decoyPinRemovedToast: String,
+    val decoyNeedMainPinFirst: String,
+    val vaultTabFiles: String,
+    val vaultAddVideo: String,
+    val vaultAddDocument: String,
+    val vaultEmptyFilesTitle: String,
+    val vaultEmptyFilesSubtitle: String,
+    val vaultFileSavedToast: String,
+    val vaultFileDeletedToast: String,
+    val vaultFileOpenError: String,
+    val pwdGenTitle: String,
+    val pwdGenButton: String,
+    val pwdGenLength: (Int) -> String,
+    val pwdStrengthLabel: (Int) -> String,
+    val copiedAutoClearToast: String,
+    val clipboardClearedToast: String,
+    val scannerShapeSection: String,
+    val scannerShapeName: (ScannerShape) -> String,
+    val quickMuteContentDesc: String,
+    val quickMuteOnToast: String,
+    val quickMuteOffToast: String,
+    val quickMuteDndHint: String,
+    val qsTileTitle: String,
+    val qsTileDesc: String
 )
 
 class UiStrings(
@@ -251,6 +302,8 @@ class UiStrings(
     val cooldown30sDesc: String,
     val doubleTapLockTitle: String,
     val doubleTapLockDesc: String,
+    val wakeOverlay: WakeOverlayStrings,
+    val upgrades: UpgradeStrings,
     val vibrationTitle: String,
     val vibrationStrengthLabel: String,
     val hapticSim: HapticSimStrings,
@@ -344,6 +397,15 @@ class UiStrings(
     val simStageMinutiae: String get() = hapticSim.simStageMinutiae
     val simStageMatch: String get() = hapticSim.simStageMatch
     val simRidgesCount: (Int) -> String get() = hapticSim.simRidgesCount
+
+    val wakeOverlayTitle: String get() = wakeOverlay.wakeOverlayTitle
+    val wakeOverlayDesc: String get() = wakeOverlay.wakeOverlayDesc
+    val wakeOverlayPermissionHint: String get() = wakeOverlay.wakeOverlayPermissionHint
+    val wakeOverlayGrantButton: String get() = wakeOverlay.wakeOverlayGrantButton
+    val wakeOverlayActiveBadge: String get() = wakeOverlay.wakeOverlayActiveBadge
+    val wakeOverlayNotifTitle: String get() = wakeOverlay.wakeOverlayNotifTitle
+    val wakeOverlayNotifText: String get() = wakeOverlay.wakeOverlayNotifText
+    val wakeOverlayNotifStop: String get() = wakeOverlay.wakeOverlayNotifStop
 }
 
 private val bengaliDigitMap = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
@@ -591,6 +653,67 @@ fun stringsFor(language: AppLanguage): UiStrings = when (language) {
         cooldown30sDesc = "পরপর ৩ বার ভুল চেষ্টায় ৩০ সেকেন্ড অপেক্ষা করাবে",
         doubleTapLockTitle = "ডাবল-ট্যাপে দ্রুত লক",
         doubleTapLockDesc = "অ্যাপের খালি জায়গায় ডাবল-ট্যাপ করলেই লক হবে",
+        wakeOverlay = WakeOverlayStrings(
+            wakeOverlayTitle = "স্ক্রিন অন হলে ভার্চুয়াল লক (ঐচ্ছিক)",
+            wakeOverlayDesc = "ফোনের স্ক্রিন জাগলে ওভারলে হিসেবে এই লক স্ক্রিন দেখাবে (সিস্টেম PIN/Pattern বাইপাস করে না)",
+            wakeOverlayPermissionHint = "চালু করতে 'Display over other apps' অনুমতি দিন",
+            wakeOverlayGrantButton = "অনুমতি দিন",
+            wakeOverlayActiveBadge = "সার্ভিস চালু আছে",
+            wakeOverlayNotifTitle = "ভার্চুয়াল স্ক্রিন লক সক্রিয়",
+            wakeOverlayNotifText = "স্ক্রিন অন হলে ইন-ডিসপ্লে লক প্রস্তুত থাকবে",
+            wakeOverlayNotifStop = "বন্ধ করুন"
+        ),
+        upgrades = UpgradeStrings(
+            realBioTitle = "আসল বায়োমেট্রিক আনলক (ঐচ্ছিক)",
+            realBioDesc = "লক স্ক্রিন ও ভল্ট খুলতে ফোনের আসল ফিঙ্গারপ্রিন্ট/ফেস সেন্সর ব্যবহার করুন",
+            realBioUnavailable = "এই ডিভাইসে সক্রিয় বায়োমেট্রিক সেন্সর পাওয়া যায়নি",
+            realBioButton = "আসল ফিঙ্গারপ্রিন্ট",
+            realBioPromptTitle = "ফিঙ্গারপ্রিন্ট দিয়ে আনলক",
+            realBioPromptSubtitle = "ভল্ট ও অ্যাপ খুলতে আপনার আঙুল স্ক্যান করুন",
+            decoyPinTitle = "ডিকয় (নকল) ভল্ট PIN",
+            decoyPinSubSet = "ডিকয় PIN দিলে আলাদা একটি খালি ভল্ট খুলবে",
+            decoyPinSubEmpty = "জরুরি পরিস্থিতিতে আসল ডেটা লুকিয়ে আলাদা ভল্ট খোলার PIN দিন",
+            decoyPinSetAction = "ডিকয় PIN সেট",
+            decoyPinSameError = "আসল PIN ও ডিকয় PIN এক হতে পারবে না",
+            decoyPinSavedToast = "ডিকয় ভল্ট PIN সংরক্ষিত হয়েছে",
+            decoyPinRemovedToast = "ডিকয় ভল্ট PIN মুছে ফেলা হয়েছে",
+            decoyNeedMainPinFirst = "আগে আসল ব্যাকআপ PIN সেট করুন",
+            vaultTabFiles = "ফাইল",
+            vaultAddVideo = "ভিডিও",
+            vaultAddDocument = "ডকুমেন্ট",
+            vaultEmptyFilesTitle = "কোনো গোপন ভিডিও বা ডকুমেন্ট নেই",
+            vaultEmptyFilesSubtitle = "সিস্টেম পিকার থেকে নিরাপদে ভিডিও বা PDF যোগ করুন",
+            vaultFileSavedToast = "ফাইল ভল্টে সংরক্ষিত হয়েছে",
+            vaultFileDeletedToast = "ফাইল মুছে ফেলা হয়েছে",
+            vaultFileOpenError = "এই ফাইলটি খোলার অ্যাপ পাওয়া যায়নি",
+            pwdGenTitle = "শক্তিশালী পাসওয়ার্ড জেনারেটর",
+            pwdGenButton = "নতুন তৈরি",
+            pwdGenLength = { len -> "দৈর্ঘ্য: ${len.toString().toBengaliDigits()}" },
+            pwdStrengthLabel = { score ->
+                when (score) {
+                    0, 1 -> "দুর্বল"
+                    2 -> "মাঝারি"
+                    3 -> "ভালো"
+                    else -> "খুব শক্তিশালী"
+                }
+            },
+            copiedAutoClearToast = "কপি হয়েছে • ৩০ সেকেন্ড পরে ক্লিপবোর্ড মুছে যাবে",
+            clipboardClearedToast = "নিরাপত্তার জন্য ক্লিপবোর্ড মুছে ফেলা হয়েছে",
+            scannerShapeSection = "স্ক্যানারের নকশা",
+            scannerShapeName = { shape ->
+                when (shape) {
+                    ScannerShape.CLASSIC_RIDGE -> "ক্লাসিক রিজ"
+                    ScannerShape.HEX_GRID -> "হেক্স গ্রিড"
+                    ScannerShape.IRIS_RING -> "আইরিস রিং"
+                }
+            },
+            quickMuteContentDesc = "দ্রুত মিউট টগল",
+            quickMuteOnToast = "ভাইব্রেট/মিউট মোড চালু",
+            quickMuteOffToast = "রিং মোড চালু",
+            quickMuteDndHint = "সাইলেন্ট মোডের জন্য DND অনুমতি প্রয়োজন",
+            qsTileTitle = "কুইক সেটিংস টাইল",
+            qsTileDesc = "নোটিফিকেশন প্যানেল থেকে 'Edit' চেপে ফিঙ্গারপ্রিন্ট লক টাইলটি যোগ করুন এবং যেকোনো জায়গা থেকে ১ ট্যাপে লক করুন।"
+        ),
         vibrationTitle = "ভাইব্রেশন ফিডব্যাক",
         vibrationStrengthLabel = "ভাইব্রেশন তীব্রতা",
         hapticSim = HapticSimStrings(
@@ -925,6 +1048,67 @@ fun stringsFor(language: AppLanguage): UiStrings = when (language) {
         cooldown30sDesc = "Locks screen for 30 seconds after 3 wrong tries",
         doubleTapLockTitle = "Double-tap to lock",
         doubleTapLockDesc = "Double-tap empty space anywhere to lock instantly",
+        wakeOverlay = WakeOverlayStrings(
+            wakeOverlayTitle = "Show on Screen Wake (Optional)",
+            wakeOverlayDesc = "Displays this virtual lock overlay when the screen wakes (does not replace system PIN/Pattern)",
+            wakeOverlayPermissionHint = "Grant 'Display over other apps' permission to enable",
+            wakeOverlayGrantButton = "Grant Permission",
+            wakeOverlayActiveBadge = "Service active",
+            wakeOverlayNotifTitle = "Virtual Screen Lock Active",
+            wakeOverlayNotifText = "In-display lock overlay is ready when the screen wakes",
+            wakeOverlayNotifStop = "Stop"
+        ),
+        upgrades = UpgradeStrings(
+            realBioTitle = "Real Biometric Unlock (Optional)",
+            realBioDesc = "Use your device's hardware fingerprint or face prompt to unlock app & vault",
+            realBioUnavailable = "No active biometric sensor enrolled on this device",
+            realBioButton = "Biometric",
+            realBioPromptTitle = "Biometric Unlock",
+            realBioPromptSubtitle = "Verify your identity to unlock the app and vault",
+            decoyPinTitle = "Decoy Vault PIN",
+            decoyPinSubSet = "Entering the decoy PIN opens a separate fake vault",
+            decoyPinSubEmpty = "Set a separate PIN to open an isolated decoy vault",
+            decoyPinSetAction = "Set Decoy",
+            decoyPinSameError = "Decoy PIN must differ from your real PIN",
+            decoyPinSavedToast = "Decoy Vault PIN saved",
+            decoyPinRemovedToast = "Decoy Vault PIN removed",
+            decoyNeedMainPinFirst = "Set your main backup PIN first",
+            vaultTabFiles = "Files",
+            vaultAddVideo = "Video",
+            vaultAddDocument = "Document",
+            vaultEmptyFilesTitle = "No hidden videos or documents",
+            vaultEmptyFilesSubtitle = "Safely import videos or PDFs using the system picker",
+            vaultFileSavedToast = "File saved to vault",
+            vaultFileDeletedToast = "File deleted",
+            vaultFileOpenError = "No app found to open this file",
+            pwdGenTitle = "Strong Password Generator",
+            pwdGenButton = "Generate",
+            pwdGenLength = { len -> "Length: $len" },
+            pwdStrengthLabel = { score ->
+                when (score) {
+                    0, 1 -> "Weak"
+                    2 -> "Fair"
+                    3 -> "Good"
+                    else -> "Strong"
+                }
+            },
+            copiedAutoClearToast = "Copied • Clipboard clears in 30s",
+            clipboardClearedToast = "Clipboard cleared for security",
+            scannerShapeSection = "Scanner Geometry",
+            scannerShapeName = { shape ->
+                when (shape) {
+                    ScannerShape.CLASSIC_RIDGE -> "Classic Ridge"
+                    ScannerShape.HEX_GRID -> "Hex Grid"
+                    ScannerShape.IRIS_RING -> "Iris Ring"
+                }
+            },
+            quickMuteContentDesc = "Quick mute toggle",
+            quickMuteOnToast = "Vibrate mode enabled",
+            quickMuteOffToast = "Ring mode enabled",
+            quickMuteDndHint = "Grant Do Not Disturb access for full silent mode",
+            qsTileTitle = "Quick Settings Tile",
+            qsTileDesc = "Edit your notification shade tiles to add the Fingerprint Lock tile for 1-tap locking from anywhere."
+        ),
         vibrationTitle = "Haptic Vibration",
         vibrationStrengthLabel = "Vibration Intensity",
         hapticSim = HapticSimStrings(

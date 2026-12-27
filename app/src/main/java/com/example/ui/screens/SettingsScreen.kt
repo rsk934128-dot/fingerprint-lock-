@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,13 +36,16 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Biotech
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhotoCameraFront
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QuestionAnswer
+import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Vibration
@@ -57,11 +64,15 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +109,10 @@ fun SettingsScreen(
     onSelectSecretTapCount: (Int) -> Unit,
     onOpenPinSetup: () -> Unit,
     onRemovePin: () -> Unit,
+    onOpenDecoyPinSetup: () -> Unit,
+    onRemoveDecoyPin: () -> Unit,
+    hasRealBiometricAvailable: Boolean,
+    onToggleRealBiometric: (Boolean) -> Unit,
     onOpenRecoverySetup: () -> Unit,
     cloudBackupStatusText: String? = null,
     onOpenBackup: () -> Unit,
@@ -105,6 +120,7 @@ fun SettingsScreen(
     onToggleRequirePinAfterFails: (Boolean) -> Unit,
     onToggleCooldown30s: (Boolean) -> Unit,
     onToggleDoubleTapLock: (Boolean) -> Unit,
+    onToggleScreenWakeOverlay: (Boolean) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
     onChangeVibrationStrength: (Float) -> Unit,
     onSelectHapticPattern: (HapticPattern) -> Unit,
@@ -122,8 +138,47 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var isWaveformPlaying by remember { mutableStateOf(false) }
+    var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var pendingEnableOverlay by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        onToggleScreenWakeOverlay(true)
+    }
+
+    fun requestOverlayPermission() {
+        pendingEnableOverlay = true
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        )
+        runCatching { context.startActivity(intent) }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = Settings.canDrawOverlays(context)
+                hasOverlayPermission = granted
+                if (pendingEnableOverlay) {
+                    pendingEnableOverlay = false
+                    if (granted) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onToggleScreenWakeOverlay(true)
+                        }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun triggerWaveformPreview() {
         onPreviewHaptic()
@@ -336,6 +391,81 @@ fun SettingsScreen(
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), modifier = Modifier.padding(vertical = 12.dp))
+
+                    // Real BiometricPrompt (optional)
+                    SettingsSwitchRow(
+                        icon = Icons.Filled.Fingerprint,
+                        title = strings.upgrades.realBioTitle,
+                        subtitle = if (hasRealBiometricAvailable) strings.upgrades.realBioDesc else strings.upgrades.realBioUnavailable,
+                        checked = settings.realBiometricEnabled && hasRealBiometricAvailable,
+                        onCheckedChange = { enable ->
+                            if (hasRealBiometricAvailable) {
+                                onToggleRealBiometric(enable)
+                            } else {
+                                Toast.makeText(context, strings.upgrades.realBioUnavailable, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        testTag = "switch_real_biometric"
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), modifier = Modifier.padding(vertical = 12.dp))
+
+                    // Decoy Vault PIN Management
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(if (settings.hasDecoyPinSet) MaterialTheme.colorScheme.primaryContainer else ObsidianContainerHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Shield,
+                                null,
+                                tint = if (settings.hasDecoyPinSet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.upgrades.decoyPinTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                text = if (settings.hasDecoyPinSet) strings.upgrades.decoyPinSubSet else strings.upgrades.decoyPinSubEmpty,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!settings.hasPinSet) {
+                                    Toast.makeText(context, strings.upgrades.decoyNeedMainPinFirst, Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onOpenDecoyPinSetup()
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("settings_decoy_pin_button")
+                        ) {
+                            Text(
+                                if (settings.hasDecoyPinSet) strings.changePinAction else strings.upgrades.decoyPinSetAction,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        if (settings.hasDecoyPinSet) {
+                            TextButton(
+                                onClick = onRemoveDecoyPin,
+                                colors = ButtonDefaults.textButtonColors(contentColor = ErrorCrimson),
+                                modifier = Modifier.testTag("settings_remove_decoy_pin_button")
+                            ) {
+                                Text(strings.removePinAction, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), modifier = Modifier.padding(vertical = 12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -422,6 +552,59 @@ fun SettingsScreen(
                         onCheckedChange = onToggleDoubleTapLock,
                         testTag = "switch_double_tap_lock"
                     )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 10.dp))
+                    SettingsSwitchRow(
+                        icon = Icons.Filled.ScreenLockPortrait,
+                        title = strings.wakeOverlayTitle,
+                        subtitle = strings.wakeOverlayDesc,
+                        checked = settings.screenWakeOverlayEnabled && hasOverlayPermission,
+                        onCheckedChange = { wantEnable ->
+                            if (wantEnable) {
+                                if (!Settings.canDrawOverlays(context)) {
+                                    requestOverlayPermission()
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onToggleScreenWakeOverlay(true)
+                                }
+                            } else {
+                                onToggleScreenWakeOverlay(false)
+                            }
+                        },
+                        testTag = "switch_wake_overlay"
+                    )
+                    if (!hasOverlayPermission) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.wakeOverlayPermissionHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { requestOverlayPermission() },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("grant_overlay_permission_button")
+                            ) {
+                                Text(strings.wakeOverlayGrantButton, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    } else if (settings.screenWakeOverlayEnabled) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = strings.wakeOverlayActiveBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SuccessEmerald
+                        )
+                    }
 
                     if (settings.hasPinSet) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 10.dp))
@@ -702,6 +885,12 @@ fun SettingsScreen(
                     Text(strings.aboutDisclaimerTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(strings.aboutDisclaimerBody, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(strings.upgrades.qsTileTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(strings.upgrades.qsTileDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f))
                 }
             }
         }

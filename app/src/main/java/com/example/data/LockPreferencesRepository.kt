@@ -17,6 +17,7 @@ import com.example.model.LockSettings
 import com.example.model.ScanLogEntry
 import com.example.model.ScanMethod
 import com.example.model.ScanSoundPreset
+import com.example.model.ScannerShape
 import com.example.model.ScannerStyle
 import com.example.model.UnlockMode
 import com.example.model.WallpaperOption
@@ -33,6 +34,7 @@ class LockPreferencesRepository(private val context: Context) {
         val IS_LOCK_ENABLED = booleanPreferencesKey("is_lock_enabled")
         val AUTO_LOCK_ON_RESUME = booleanPreferencesKey("auto_lock_on_resume")
         val SCANNER_STYLE = stringPreferencesKey("scanner_style")
+        val SCANNER_SHAPE = stringPreferencesKey("scanner_shape")
         val WALLPAPER_OPTION = stringPreferencesKey("wallpaper_option")
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
@@ -55,16 +57,20 @@ class LockPreferencesRepository(private val context: Context) {
         val CUSTOM_HAPTIC_DURATION_MS = intPreferencesKey("custom_haptic_duration_ms")
         val CUSTOM_HAPTIC_GAP_MS = intPreferencesKey("custom_haptic_gap_ms")
         val BIOMETRIC_HUD_ENABLED = booleanPreferencesKey("biometric_hud_enabled")
+        val REAL_BIOMETRIC_ENABLED = booleanPreferencesKey("real_biometric_enabled")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val SOUND_VOLUME = floatPreferencesKey("sound_volume")
         val SOUND_PRESET = stringPreferencesKey("sound_preset")
         val SHOW_DATE_BATTERY = booleanPreferencesKey("show_date_battery")
         val DOUBLE_TAP_TO_LOCK = booleanPreferencesKey("double_tap_to_lock")
+        val SCREEN_WAKE_OVERLAY_ENABLED = booleanPreferencesKey("screen_wake_overlay_enabled")
         val COOLDOWN_ENABLED = booleanPreferencesKey("cooldown_enabled")
         val COOLDOWN_END_MILLIS = longPreferencesKey("cooldown_end_millis")
         val INTRUDER_SELFIE_ENABLED = booleanPreferencesKey("intruder_selfie_enabled")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
+        val DECOY_PIN_HASH = stringPreferencesKey("decoy_pin_hash")
+        val DECOY_PIN_SALT = stringPreferencesKey("decoy_pin_salt")
         val RECOVERY_QUESTION_INDEX = intPreferencesKey("recovery_question_index")
         val RECOVERY_ANSWER_HASH = stringPreferencesKey("recovery_answer_hash")
         val RECOVERY_ANSWER_SALT = stringPreferencesKey("recovery_answer_salt")
@@ -82,6 +88,7 @@ class LockPreferencesRepository(private val context: Context) {
             isLockEnabled = prefs[Keys.IS_LOCK_ENABLED] ?: true,
             autoLockOnResume = prefs[Keys.AUTO_LOCK_ON_RESUME] ?: true,
             scannerStyle = ScannerStyle.fromId(prefs[Keys.SCANNER_STYLE]),
+            scannerShape = ScannerShape.fromId(prefs[Keys.SCANNER_SHAPE]),
             wallpaperOption = WallpaperOption.fromId(prefs[Keys.WALLPAPER_OPTION]),
             customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
             clockStyle = ClockStyle.fromId(prefs[Keys.CLOCK_STYLE]),
@@ -104,16 +111,20 @@ class LockPreferencesRepository(private val context: Context) {
             customHapticDurationMs = (prefs[Keys.CUSTOM_HAPTIC_DURATION_MS] ?: 40).coerceIn(20, 120),
             customHapticGapMs = (prefs[Keys.CUSTOM_HAPTIC_GAP_MS] ?: 70).coerceIn(30, 180),
             biometricHudEnabled = prefs[Keys.BIOMETRIC_HUD_ENABLED] ?: true,
+            realBiometricEnabled = prefs[Keys.REAL_BIOMETRIC_ENABLED] ?: false,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.55f).coerceIn(0.1f, 1.0f),
             soundPreset = ScanSoundPreset.fromId(prefs[Keys.SOUND_PRESET]),
             showDateBattery = prefs[Keys.SHOW_DATE_BATTERY] ?: true,
             doubleTapToLock = prefs[Keys.DOUBLE_TAP_TO_LOCK] ?: true,
+            screenWakeOverlayEnabled = prefs[Keys.SCREEN_WAKE_OVERLAY_ENABLED] ?: false,
             cooldownEnabled = prefs[Keys.COOLDOWN_ENABLED] ?: true,
             cooldownEndMillis = prefs[Keys.COOLDOWN_END_MILLIS] ?: 0L,
             intruderSelfieEnabled = prefs[Keys.INTRUDER_SELFIE_ENABLED] ?: false,
             pinHash = prefs[Keys.PIN_HASH],
             pinSalt = prefs[Keys.PIN_SALT],
+            decoyPinHash = prefs[Keys.DECOY_PIN_HASH],
+            decoyPinSalt = prefs[Keys.DECOY_PIN_SALT],
             recoveryQuestionIndex = (prefs[Keys.RECOVERY_QUESTION_INDEX] ?: 0).coerceIn(0, 2),
             recoveryAnswerHash = prefs[Keys.RECOVERY_ANSWER_HASH],
             recoveryAnswerSalt = prefs[Keys.RECOVERY_ANSWER_SALT],
@@ -164,6 +175,7 @@ class LockPreferencesRepository(private val context: Context) {
     suspend fun updateSoundPreset(preset: ScanSoundPreset) { context.lockDataStore.edit { it[Keys.SOUND_PRESET] = preset.id } }
     suspend fun updateShowDateBattery(enabled: Boolean) { context.lockDataStore.edit { it[Keys.SHOW_DATE_BATTERY] = enabled } }
     suspend fun updateDoubleTapToLock(enabled: Boolean) { context.lockDataStore.edit { it[Keys.DOUBLE_TAP_TO_LOCK] = enabled } }
+    suspend fun updateScreenWakeOverlayEnabled(enabled: Boolean) { context.lockDataStore.edit { it[Keys.SCREEN_WAKE_OVERLAY_ENABLED] = enabled } }
     suspend fun updateCooldownEnabled(enabled: Boolean) { context.lockDataStore.edit { it[Keys.COOLDOWN_ENABLED] = enabled } }
     suspend fun updateCooldownEndMillis(endMillis: Long) { context.lockDataStore.edit { it[Keys.COOLDOWN_END_MILLIS] = endMillis } }
     suspend fun updateIntruderSelfie(enabled: Boolean) { context.lockDataStore.edit { it[Keys.INTRUDER_SELFIE_ENABLED] = enabled } }
@@ -179,6 +191,9 @@ class LockPreferencesRepository(private val context: Context) {
     suspend fun updateLanguage(language: AppLanguage) { context.lockDataStore.edit { it[Keys.LANGUAGE] = language.code } }
     suspend fun markWelcomeSeen() { context.lockDataStore.edit { it[Keys.HAS_SEEN_WELCOME] = true } }
 
+    suspend fun updateScannerShape(shape: ScannerShape) { context.lockDataStore.edit { it[Keys.SCANNER_SHAPE] = shape.id } }
+    suspend fun updateRealBiometricEnabled(enabled: Boolean) { context.lockDataStore.edit { it[Keys.REAL_BIOMETRIC_ENABLED] = enabled } }
+
     suspend fun savePinHash(hash: String, salt: String) {
         context.lockDataStore.edit { prefs ->
             prefs[Keys.PIN_HASH] = hash
@@ -190,6 +205,20 @@ class LockPreferencesRepository(private val context: Context) {
         context.lockDataStore.edit { prefs ->
             prefs.remove(Keys.PIN_HASH)
             prefs.remove(Keys.PIN_SALT)
+        }
+    }
+
+    suspend fun saveDecoyPinHash(hash: String, salt: String) {
+        context.lockDataStore.edit { prefs ->
+            prefs[Keys.DECOY_PIN_HASH] = hash
+            prefs[Keys.DECOY_PIN_SALT] = salt
+        }
+    }
+
+    suspend fun clearDecoyPin() {
+        context.lockDataStore.edit { prefs ->
+            prefs.remove(Keys.DECOY_PIN_HASH)
+            prefs.remove(Keys.DECOY_PIN_SALT)
         }
     }
 

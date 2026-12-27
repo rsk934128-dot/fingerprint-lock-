@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -48,6 +49,8 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
@@ -99,9 +102,11 @@ import com.example.ui.components.PinPadPanel
 import com.example.ui.components.RecoveryVerifyDialog
 import com.example.ui.components.ScannerVisualState
 import com.example.ui.components.WallpaperBackdrop
+import androidx.fragment.app.FragmentActivity
 import com.example.ui.theme.DisplayClockFontFamily
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.SuccessEmerald
+import com.example.util.BiometricAuthHelper
 import com.example.util.FeedbackHelper
 import com.example.util.UiStrings
 import com.example.util.rememberBatteryInfo
@@ -122,6 +127,8 @@ fun LockScreenOverlay(
     vaultPasswordCount: Int,
     intruderCount: Int,
     onToggleAodDim: (Boolean) -> Unit,
+    hasRealBiometricAvailable: Boolean = false,
+    onBiometricUnlock: () -> Unit = {},
     onFingerprintResult: (success: Boolean, detailCode: String, lifecycleOwner: LifecycleOwner?) -> Unit,
     onVerifyPin: (String, LifecycleOwner?) -> Boolean,
     onVerifyRecovery: (String) -> Boolean
@@ -133,6 +140,10 @@ fun LockScreenOverlay(
     val battery by rememberBatteryInfo()
     val isCooldown = cooldownRemainingSeconds > 0
     var torchOn by remember { mutableStateOf(false) }
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    var isMuted by remember {
+        mutableStateOf(audioManager?.ringerMode != AudioManager.RINGER_MODE_NORMAL)
+    }
     var showRecoveryDialog by remember { mutableStateOf(false) }
 
     val activity = view.context as? Activity
@@ -765,13 +776,42 @@ fun LockScreenOverlay(
                                 style = settings.scannerStyle,
                                 visualState = visualState,
                                 progress = if (isCooldown) (cooldownRemainingSeconds / 30f).coerceIn(0f, 1f) else progress,
+                                shape = settings.scannerShape,
                                 currentBeat = currentBeat,
                                 targetBeat = settings.secretTargetBeat,
                                 showBeatDots = settings.unlockMode == UnlockMode.SECRET_BEAT && isHolding,
                                 isCharging = battery.isCharging,
+                                batteryPercent = battery.percentage,
                                 dimmed = dimmed,
                                 size = padSize
                             )
+                            if (battery.isCharging && !isCooldown) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Black.copy(alpha = 0.66f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .border(1.dp, SuccessEmerald.copy(alpha = 0.55f), RoundedCornerShape(50))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.BatteryChargingFull,
+                                            contentDescription = null,
+                                            tint = SuccessEmerald,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = "${strings.formatDigits(battery.percentage.toString())}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SuccessEmerald
+                                        )
+                                    }
+                                }
+                            }
                             if (isCooldown) {
                                 Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.72f)) {
                                     Text(
@@ -823,44 +863,111 @@ fun LockScreenOverlay(
                                 Spacer(modifier = Modifier.size(50.dp))
                             }
 
-                            if (settings.hasPinSet && !isCooldown) {
-                                TextButton(
-                                    onClick = { showPinPad = true },
-                                    modifier = Modifier.testTag("lock_use_pin_button")
-                                ) {
-                                    Icon(Icons.Filled.Dialpad, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.lockUsePin, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = if (dimmed) 0.7f else 0.9f))
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (settings.realBiometricEnabled && hasRealBiometricAvailable && !isCooldown) {
+                                    TextButton(
+                                        onClick = {
+                                            val fragActivity = activity as? FragmentActivity
+                                            if (fragActivity != null) {
+                                                BiometricAuthHelper.authenticate(
+                                                    activity = fragActivity,
+                                                    title = strings.upgrades.realBioPromptTitle,
+                                                    subtitle = strings.upgrades.realBioPromptSubtitle,
+                                                    negativeButtonText = strings.cancel,
+                                                    onSuccess = {
+                                                        unlockedTriggered = true
+                                                        onBiometricUnlock()
+                                                    },
+                                                    onError = { err ->
+                                                        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("lock_real_biometric_button")
+                                    ) {
+                                        Icon(Icons.Filled.Fingerprint, null, tint = SuccessEmerald, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.upgrades.realBioButton, style = MaterialTheme.typography.labelLarge, color = SuccessEmerald)
+                                    }
                                 }
-                            } else if (settings.hasRecoverySet && isCooldown) {
-                                TextButton(onClick = { showRecoveryDialog = true }) {
-                                    Text(strings.forgotPinButton, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                }
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Fingerprint, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(strings.lockNoPinHint, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (settings.hasPinSet && !isCooldown) {
+                                    TextButton(
+                                        onClick = { showPinPad = true },
+                                        modifier = Modifier.testTag("lock_use_pin_button")
+                                    ) {
+                                        Icon(Icons.Filled.Dialpad, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.lockUsePin, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = if (dimmed) 0.7f else 0.9f))
+                                    }
+                                } else if (settings.hasRecoverySet && isCooldown) {
+                                    TextButton(onClick = { showRecoveryDialog = true }) {
+                                        Text(strings.forgotPinButton, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                } else if (!(settings.realBiometricEnabled && hasRealBiometricAvailable)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Fingerprint, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(strings.lockNoPinHint, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
 
                             if (settings.showLockShortcuts) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.45f),
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("lock_camera_button")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isMuted) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f),
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                                     ) {
-                                        Icon(Icons.Filled.CameraAlt, strings.cameraContentDesc, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
+                                        IconButton(
+                                            onClick = {
+                                                val mgr = audioManager ?: return@IconButton
+                                                val nextMuted = mgr.ringerMode == AudioManager.RINGER_MODE_NORMAL
+                                                val ok = runCatching {
+                                                    mgr.ringerMode = if (nextMuted) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
+                                                    true
+                                                }.getOrDefault(false)
+                                                if (ok) {
+                                                    isMuted = nextMuted
+                                                    val msg = if (nextMuted) strings.upgrades.quickMuteOnToast else strings.upgrades.quickMuteOffToast
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, strings.upgrades.quickMuteDndHint, Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("lock_mute_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = strings.upgrades.quickMuteContentDesc,
+                                                tint = if (isMuted) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.45f),
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("lock_camera_button")
+                                        ) {
+                                            Icon(Icons.Filled.CameraAlt, strings.cameraContentDesc, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(20.dp))
+                                        }
                                     }
                                 }
                             } else {
